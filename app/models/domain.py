@@ -66,6 +66,7 @@ class ProgramaFormacion(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     nombre: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
+    codigo_sofia = Column(String, unique=True, index=True, nullable=False)
     area_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("area_conocimiento.id", ondelete="RESTRICT"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

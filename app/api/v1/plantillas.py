@@ -69,7 +69,7 @@ async def cargar_plantillas_csv(
 ):
     """
     Carga masivamente rúbricas/plantillas de evaluación desde un archivo CSV.
-    Agrupa los criterios por programa_id y valida que la suma de ponderaciones sea 100%.
+    Agrupa los criterios por el código del programa (Sofia Plus) y valida la ponderación.
     """
     if not file.filename.endswith('.csv'):
         raise HTTPException(status_code=400, detail="El archivo debe tener extensión .csv")
@@ -81,15 +81,15 @@ async def cargar_plantillas_csv(
     plantillas_dict = defaultdict(list)
     errores = []
 
-    # 1. Parsear y agrupar criterios por programa_id
+    # 1. Parsear y agrupar criterios por codigo_programa (Sofia Plus)
     for fila_num, row in enumerate(reader, start=2):
-        prog_id = row.get("programa_id", "").strip()
+        codigo_sofia = row.get("codigo_programa", "").strip() # Antes: programa_id
         crit_id = row.get("criterio_id", "").strip()
         titulo = row.get("titulo", "").strip()
         descripcion = row.get("descripcion", "").strip()
         peso_str = row.get("peso_porcentual", "").strip()
 
-        if not prog_id or not crit_id or not titulo or not peso_str:
+        if not codigo_sofia or not crit_id or not titulo or not peso_str:
             errores.append(f"Fila {fila_num}: Datos incompletos.")
             continue
 
@@ -99,7 +99,7 @@ async def cargar_plantillas_csv(
             errores.append(f"Fila {fila_num}: Ponderación '{peso_str}' no es un número válido.")
             continue
 
-        plantillas_dict[prog_id].append({
+        plantillas_dict[codigo_sofia].append({
             "id": crit_id,
             "titulo": titulo,
             "descripcion": descripcion,
@@ -110,24 +110,23 @@ async def cargar_plantillas_csv(
     plantillas_creadas = 0
 
     # 2. Procesar cada programa y guardar la plantilla
-    for prog_id_str, criterios in plantillas_dict.items():
-        try:
-            prog_uuid = UUID(prog_id_str)
-        except ValueError:
-            errores.append(f"Programa ID {prog_id_str} inválido.")
+    for codigo, criterios in plantillas_dict.items():
+        # Buscar el programa por su código de Sofia Plus
+        programa = crud_academico.get_programa_por_codigo_sofia(db, codigo_sofia=codigo)
+        
+        if not programa:
+            errores.append(f"El Programa con código Sofia Plus '{codigo}' no existe en la BD.")
             continue
 
-        if not crud_academico.get_programa(db, programa_id=prog_uuid):
-            errores.append(f"Programa con ID {prog_id_str} no existe en la BD.")
-            continue
+        prog_uuid = programa.id # Extraemos el UUID real para la relación
 
         # Validar que la suma de los criterios de ese programa dé 100%
         suma_pesos = sum(c["peso_porcentual"] for c in criterios)
         if round(suma_pesos, 2) != 100.0:
-            errores.append(f"Programa {prog_id_str}: La suma de pesos es {suma_pesos}%, debe ser exactamente 100%.")
+            errores.append(f"Programa {codigo}: La suma de pesos es {suma_pesos}%, debe ser exactamente 100%.")
             continue
 
-        # Desactivar plantillas previas para este programa
+        # Desactivar plantillas previas para este programa usando el UUID
         stmt_desactivar = select(PlantillaEvaluacion).where(
             PlantillaEvaluacion.programa_id == prog_uuid,
             PlantillaEvaluacion.activa == True
@@ -135,7 +134,7 @@ async def cargar_plantillas_csv(
         for p in db.scalars(stmt_desactivar).all():
             p.activa = False
 
-        # Crear la nueva plantilla activa
+        # Crear la nueva plantilla activa vinculada al UUID del programa
         nueva_plantilla = PlantillaEvaluacion(
             programa_id=prog_uuid,
             version="1.0",

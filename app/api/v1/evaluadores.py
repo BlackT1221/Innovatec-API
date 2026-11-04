@@ -32,8 +32,18 @@ def asignar_proyecto_a_evaluador(
 ):
     """
     Asigna un grupo formativo a un evaluador.
-    Valida automáticamente que la rama del evaluador coincida con el área del proyecto.
+    Valida compatibilidad de área y evita que se duplique la asignación para el mismo evaluador.
     """
+    stmt_existente = select(AsignacionEvaluacion).where(
+        AsignacionEvaluacion.evaluador_id == asignacion_in.evaluador_id,
+        AsignacionEvaluacion.grupo_id == asignacion_in.grupo_id
+    )
+    if db.scalars(stmt_existente).first():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Este proyecto ya se encuentra asignado a este evaluador."
+        )
+
     es_valido = crud_evaluador.validar_compatibilidad_evaluador(
         db, 
         evaluador_id=asignacion_in.evaluador_id, 
@@ -43,7 +53,7 @@ def asignar_proyecto_a_evaluador(
     if not es_valido:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Incompatibilidad de perfil: El evaluador no tiene autorizada el área de conocimiento a la que pertenece este proyecto."
+            detail="Incompatibilidad de perfil: El evaluador no tiene autorizada el área de conocimiento de este proyecto."
         )
         
     return crud_evaluador.create_asignacion(db=db, obj_in=asignacion_in)
@@ -88,8 +98,8 @@ def eliminar_asignacion(asignacion_id: UUID, db: Session = Depends(get_db)):
 @router.get("/{evaluador_id}/grupos-compatibles")
 def listar_grupos_compatibles(evaluador_id: UUID, db: Session = Depends(get_db)):
     """
-    Devuelve los grupos de proyectos que pertenecen a alguna de las áreas 
-    del evaluador, excluyendo absolutamente todos los que YA tienen una asignación previa.
+    Devuelve los proyectos que pertenecen a las áreas del evaluador, 
+    excluyendo solo los que YA tiene asignados ÉL MISMO.
     """
     # 1. Obtener las áreas del evaluador
     stmt_eval = select(Evaluador).options(selectinload(Evaluador.areas)).where(Evaluador.id == evaluador_id)
@@ -100,17 +110,17 @@ def listar_grupos_compatibles(evaluador_id: UUID, db: Session = Depends(get_db))
         
     areas_ids = [area.id for area in evaluador.areas]
     if not areas_ids:
-        return [] # No tiene áreas de conocimiento, no puede evaluar nada.
+        return []
         
-    # 2. AQUÍ ESTÁ EL CAMBIO: Obtener IDs de TODOS los grupos que ya tienen una asignación (sin importar el instructor)
-    stmt_asignados = select(AsignacionEvaluacion.grupo_id)
-    grupos_asignados_ids = db.scalars(stmt_asignados).all()
+    # 2. CAMBIO CLAVE: Obtener IDs de grupos asignados SOLO A ESTE EVALUADOR
+    stmt_asignados = select(AsignacionEvaluacion.grupo_id).where(AsignacionEvaluacion.evaluador_id == evaluador_id)
+    grupos_asignados_por_evaluador = db.scalars(stmt_asignados).all()
     
-    # 3. Buscar grupos cuyo programa pertenezca a sus áreas, descartando los que ya están asignados a alguien
+    # 3. Filtrar proyectos por área sin excluir los asignados a otros evaluadores
     stmt_grupos = select(GrupoProyecto).join(ProgramaFormacion).where(ProgramaFormacion.area_id.in_(areas_ids))
     
-    if grupos_asignados_ids:
-        stmt_grupos = stmt_grupos.where(~GrupoProyecto.id.in_(grupos_asignados_ids))
+    if grupos_asignados_por_evaluador:
+        stmt_grupos = stmt_grupos.where(~GrupoProyecto.id.in_(grupos_asignados_por_evaluador))
         
     grupos_compatibles = db.scalars(stmt_grupos).all()
     

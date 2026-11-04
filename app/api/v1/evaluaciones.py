@@ -135,8 +135,8 @@ def guardar_evaluacion_digital(payload: EnviarEvaluacionDigital, db: Session = D
 @router.get("/ranking")
 def obtener_ranking_proyectos(db: Session = Depends(get_db)):
     """
-    Devuelve el ranking de proyectos evaluados, agrupados por área de conocimiento
-    y ordenados por puntaje final de mayor a menor.
+    Devuelve el ranking de proyectos evaluados por área de conocimiento, 
+    calculando la nota PROMEDIO otorgada por todos los evaluadores que lo hayan calificado.
     """
     stmt = (
         select(
@@ -144,14 +144,23 @@ def obtener_ranking_proyectos(db: Session = Depends(get_db)):
             GrupoProyecto.id,
             GrupoProyecto.nombre_proyecto,
             GrupoProyecto.trimestre,
-            RegistroEvaluacion.puntaje_final
+            GrupoProyecto.logo_url,
+            func.avg(RegistroEvaluacion.puntaje_final).label("promedio_puntaje"),
+            func.count(RegistroEvaluacion.id).label("total_evaluaciones")
         )
         .join(ProgramaFormacion, GrupoProyecto.programa_id == ProgramaFormacion.id)
         .join(AreaConocimiento, ProgramaFormacion.area_id == AreaConocimiento.id)
         .join(AsignacionEvaluacion, AsignacionEvaluacion.grupo_id == GrupoProyecto.id)
         .join(RegistroEvaluacion, RegistroEvaluacion.asignacion_id == AsignacionEvaluacion.id)
         .where(RegistroEvaluacion.puntaje_final.is_not(None))
-        .order_by(AreaConocimiento.nombre, RegistroEvaluacion.puntaje_final.desc())
+        .group_by(
+            AreaConocimiento.nombre,
+            GrupoProyecto.id,
+            GrupoProyecto.nombre_proyecto,
+            GrupoProyecto.trimestre,
+            GrupoProyecto.logo_url
+        )
+        .order_by(AreaConocimiento.nombre, func.avg(RegistroEvaluacion.puntaje_final).desc())
     )
     
     filas = db.execute(stmt).all()
@@ -166,10 +175,11 @@ def obtener_ranking_proyectos(db: Session = Depends(get_db)):
             "id": str(fila.id),
             "nombre_proyecto": fila.nombre_proyecto,
             "trimestre": fila.trimestre,
-            "puntaje_final": float(fila.puntaje_final)
+            "logo_url": fila.logo_url,
+            "puntaje_final": round(float(fila.promedio_puntaje), 2),
+            "total_evaluaciones": fila.total_evaluaciones
         })
         
-    # Convertir el diccionario en una lista amigable para Flutter
     resultado = [
         {"area": k, "proyectos": v} 
         for k, v in ranking_dict.items()

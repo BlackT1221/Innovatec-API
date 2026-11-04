@@ -50,3 +50,7 @@ def create_programa(db: Session, obj_in: ProgramaFormacionCreate) -> ProgramaFor
     db.commit()
     db.refresh(db_programa)
     return db_programa
+
+def get_programa_por_codigo_sofia(db: Session, codigo_sofia: str):
+    stmt = select(ProgramaFormacion).where(ProgramaFormacion.codigo_sofia == codigo_sofia)
+    return db.scalars(stmt).first()
