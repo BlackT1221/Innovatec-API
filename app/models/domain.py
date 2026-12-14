@@ -38,13 +38,23 @@ class AreaConocimiento(Base):
 class Evaluador(Base):
     __tablename__ = "evaluador"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    nombre_completo = Column(String, nullable=False)
-    email = Column(String, unique=True, nullable=True)
-    rol = Column(String, default="EVALUADOR")
-    codigo_acceso = Column(String(10), unique=True, index=True, nullable=True)
-    otp_code = Column(String, nullable=True)
-    otp_expires_at = Column(DateTime(timezone=True), nullable=True)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    nombre_completo: Mapped[str] = mapped_column(String, nullable=False)
+    email: Mapped[Optional[str]] = mapped_column(String, unique=True, nullable=True)
+    rol: Mapped[str] = mapped_column(String, default="EVALUADOR")
+    codigo_acceso: Mapped[Optional[str]] = mapped_column(String(10), unique=True, index=True, nullable=True)
+    otp_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    otp_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Relaciones que faltaban
+    areas: Mapped[List["AreaConocimiento"]] = relationship(
+        secondary=evaluador_area,
+        back_populates="evaluadores"
+    )
+    asignaciones: Mapped[List["AsignacionEvaluacion"]] = relationship(
+        back_populates="evaluador",
+        cascade="all, delete-orphan"
+    )
     
 # ==========================================
 # 3. FORMACIÓN Y RÚBRICAS
